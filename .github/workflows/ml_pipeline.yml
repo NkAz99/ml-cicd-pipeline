@@ -1,0 +1,97 @@
+name: ML Model CI/CD Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+
+  # ─────────────────────────────────────────
+  # CI JOB — Build & Test (triggered on Pull Request)
+  # ─────────────────────────────────────────
+  Build_Test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Validate Dataset
+        run: python src/validate_data.py
+
+      - name: Train Model (CI mode)
+        run: python src/train_model.py --mode ci
+
+      - name: Run Model Tests
+        run: python -m pytest tests/ -v --tb=short
+
+      - name: Generate CI Report
+        if: always()
+        run: python src/generate_report.py --stage ci
+
+      - name: Upload CI Test Report as Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-test-report
+          path: dist/ci_report.txt
+
+  # ─────────────────────────────────────────
+  # CD JOB — Build & Deploy (triggered on push to main)
+  # ─────────────────────────────────────────
+  Build_Deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Train Final Model
+        run: python src/train_model.py --mode cd
+
+      - name: Save Model to dist/
+        run: python src/save_model.py
+
+      - name: Imitate Deployment
+        run: |
+          echo "============================================"
+          echo "   DEPLOYING ML MODEL TO PRODUCTION        "
+          echo "============================================"
+          echo "  Model   : Intelligent Classifier v1.0   "
+          echo "  Target  : /opt/ml-service/model/         "
+          echo "  Status  : DEPLOYED SUCCESSFULLY          "
+          echo "  Time    : $(date '+%Y-%m-%d %H:%M:%S')   "
+          echo "============================================"
+
+      - name: Generate Deployment Report
+        run: python src/generate_report.py --stage cd
+
+      - name: Upload Model and Report as Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-model-release
+          path: dist/
